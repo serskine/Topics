@@ -6,7 +6,8 @@ import util.Logger;
 import java.util.*;
 import java.util.function.Consumer;
 
-public class LocalTopicsServer implements TopicsServerProtocol {
+@SuppressWarnings({"ALL", "rawtypes"})
+class LocalTopicsServer implements TopicsServerProtocol {
 
     protected final Map<Class<?>, List<Consumer<Object>>> subscriptions = new HashMap<>();
 
@@ -42,9 +43,7 @@ public class LocalTopicsServer implements TopicsServerProtocol {
     public PublishResponse publish(final PublishRequest request) {
         final PublishResponse publishResponse = new PublishResponse(request);
         try {
-            subscriptions.entrySet().forEach( e -> {
-                final Class<?> topicClass = e.getKey();
-                final List<Consumer<Object>> subscribers = e.getValue();
+            subscriptions.forEach((topicClass, subscribers) -> {
                 if (!subscribers.isEmpty() && topicClass.isAssignableFrom(request.getTopicClass())) {
                     notify(request.getPayload(), subscribers);
                 }
