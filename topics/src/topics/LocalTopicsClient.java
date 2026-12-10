@@ -2,9 +2,6 @@ package topics;
 
 import topics.messages.*;
 
-import java.util.HashMap;
-import java.util.Map;
-
 public abstract class LocalTopicsClient implements TopicsClientProtocol {
 
     private static TopicsServerProtocol LOCAL_SERVER = new LocalTopicsServer();
@@ -26,5 +23,6 @@ public abstract class LocalTopicsClient implements TopicsClientProtocol {
         final PublishResponse<?> publishResponse = LOCAL_SERVER.publish(request);
         onPublishResponse(publishResponse);
     }
+
 
 }

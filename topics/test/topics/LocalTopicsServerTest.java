@@ -4,7 +4,6 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import topics.messages.SubscriptionResponse;
-import topics.messages.TopicRequest;
 import topics.messages.UnsubscriptionRequest;
 import util.Logger;
 

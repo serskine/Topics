@@ -9,28 +9,16 @@ import java.util.function.Consumer;
 @SuppressWarnings({"ALL", "rawtypes"})
 class LocalTopicsServer implements TopicsServerProtocol {
 
-    protected final Map<Class<?>, List<Consumer<Object>>> subscriptions = new HashMap<>();
+    protected final Map<Class<?>, List<SubscriptionRequest<?>>> subscriptions = new HashMap<>();
 
-    public SubscriptionResponse subscribe(final SubscriptionRequest request) {
-
-        final SubscriptionResponse subscriptionResponse = new SubscriptionResponse(request);
-        try {
-            subscriptions.putIfAbsent(request.getTopicClass(), new ArrayList<>());
-            subscriptions.get(request.getTopicClass()).addLast(request.getConsumer());
-        } catch (Exception e) {
-            Logger.warn(e.getMessage(), e);
-            subscriptionResponse.addException(e);
-        }
-        return subscriptionResponse;
-    }
-
+    @Override
     public UnsubscriptionResponse unsubscribe(final UnsubscriptionRequest request) {
         final UnsubscriptionResponse unsubscriptionResponse = new UnsubscriptionResponse(request);
         try {
-            final List<Consumer<Object>> subscribers = subscriptions.getOrDefault(request.getTopicClass(), new ArrayList<>());
-            final boolean wasRemoved = subscribers.remove(request.getConsumer());
+            final List<SubscriptionRequest<?>> subscribers = subscriptions.getOrDefault(request.getTopicClass(), new ArrayList<>());
+            final boolean wasRemoved = subscribers.remove(request);
             if (!wasRemoved) {
-                throw new IllegalStateException("Failed to remove the consumer. wasRemoved = false");
+                throw new IllegalStateException("Failed to unsubscribe. wasRemoved = false");
             }
         } catch (Exception e) {
             final String message = String.format("Failed to unsubscribe:\n%s" + request.toString(), e.getMessage());
@@ -40,7 +28,8 @@ class LocalTopicsServer implements TopicsServerProtocol {
         return unsubscriptionResponse;
     }
 
-    public PublishResponse publish(final PublishRequest request) {
+    @Override
+    public <T> PublishResponse publish(final PublishRequest<T> request) {
         final PublishResponse publishResponse = new PublishResponse(request);
         try {
             subscriptions.forEach((topicClass, subscribers) -> {
@@ -55,10 +44,41 @@ class LocalTopicsServer implements TopicsServerProtocol {
         return publishResponse;
     }
 
-    protected void notify(final Object payload, final List<Consumer<Object>> subscribers) {
-        for(Consumer<Object> subscriber : subscribers) {
-            subscriber.accept(payload);
+    protected <T> void notify(final T payload, final List<SubscriptionRequest<?>> subscribers) {
+        for(SubscriptionRequest request : subscribers) {
+            notifyIndividual(payload, request);
         }
     }
 
+    protected <T> void notifyIndividual(final T payload, final SubscriptionRequest<T> request) {
+        request.getConsumer().accept(payload);
+    }
+
+    @Override
+    public <T> SubscriptionResponse<T> subscribe(SubscriptionRequest<T> request) {
+        final SubscriptionResponse subscriptionResponse = new SubscriptionResponse(request);
+        try {
+            subscriptions.putIfAbsent(request.getTopicClass(), new ArrayList<>());
+            subscriptions.get(request.getTopicClass()).addLast(request);
+        } catch (Exception e) {
+            Logger.warn(e.getMessage(), e);
+            subscriptionResponse.addException(e);
+        }
+        return subscriptionResponse;
+    }
+
+    @Override
+    public <T> void sendSubscriptionResponse(SubscriptionResponse<T> response) {
+
+    }
+
+    @Override
+    public <T> void sendUnsubscriptionResponse(UnsubscriptionResponse<T> response) {
+
+    }
+
+    @Override
+    public <T> void sendPublishResponse(PublishResponse<T> response) {
+
+    }
 }

@@ -6,7 +6,7 @@ public class UnsubscriptionRequest<T> extends TopicRequest<T> {
     private final SubscriptionRequest<T> origonalRequest;
 
     public UnsubscriptionRequest(SubscriptionRequest<T> origonalRequest) {
-        super(origonalRequest.getTopicClass());
+        super(origonalRequest.getTopicClass(), origonalRequest.getId());
         this.origonalRequest = origonalRequest;
     }
 
