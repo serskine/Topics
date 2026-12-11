@@ -1,10 +1,11 @@
 package topics;
 
 import topics.messages.*;
+import topics.network.TopicsProtocol;
 
 import java.util.function.Consumer;
 
-public interface TopicsServerProtocol {
+public interface TopicsServerProtocol extends TopicsProtocol {
     <T> SubscriptionResponse<T> subscribe(final SubscriptionRequest<T> request);
     <T> UnsubscriptionResponse<T> unsubscribe(final UnsubscriptionRequest<T> request);
     <T> PublishResponse<T> publish(final PublishRequest<T> request);

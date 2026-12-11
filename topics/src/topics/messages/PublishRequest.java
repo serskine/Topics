@@ -9,7 +9,11 @@ public class PublishRequest<Payload> extends TopicRequest<Class<? extends Payloa
     private final Payload payload;
 
     public PublishRequest(final Payload payload) {
-        super((Class<Class<? extends Payload>>) payload.getClass(), KeyGen.generate());
+        this(payload, KeyGen.generate());
+    }
+
+    public PublishRequest(final Payload payload, final Long requestId) {
+        super((Class<Class<? extends Payload>>) payload.getClass(), requestId);
         this.payload = payload;
     }
 

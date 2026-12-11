@@ -4,19 +4,17 @@ import java.io.Serializable;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
-import java.util.concurrent.atomic.AtomicLong;
 
 public class TopicMessage<T> implements Serializable {
 
     private final Class<T> topicClass;
     private final List<String> errorMessages = new ArrayList<>();
-    private static final AtomicLong ID_GENERATOR = new AtomicLong();
 
-    private final Long id;
+    private final Long sessionId;
 
-    public TopicMessage(Class<T> newTopicClass, Long id) {
+    public TopicMessage(Class<T> newTopicClass, Long sessionId) {
         this.topicClass = Objects.requireNonNull(newTopicClass, "Topic messages can not have null topic class to subscribe to.");
-        this.id = id;
+        this.sessionId = sessionId;
     }
 
     public List<String> getErrorMessages() {
@@ -49,19 +47,19 @@ public class TopicMessage<T> implements Serializable {
     }
 
     public Long getId() {
-        return id;
+        return sessionId;
     }
 
     @Override
     public boolean equals(Object o) {
         if (this == o) return true;
         if (!(o instanceof TopicMessage<?> that)) return false;
-        return id.equals(that.id);
+        return sessionId.equals(that.sessionId);
     }
 
     @Override
     public int hashCode() {
-        return id.hashCode();
+        return sessionId.hashCode();
     }
 
 

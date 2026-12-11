@@ -1,10 +1,11 @@
-package topics;
+package topics.network.local;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import topics.messages.SubscriptionResponse;
 import topics.messages.UnsubscriptionRequest;
+import topics.network.local.LocalTopicsServer;
 import util.Logger;
 
 import java.util.ArrayList;
@@ -29,6 +30,7 @@ public class LocalTopicsServerTest {
     public void onSetup() {
         received = new HashMap<>();
         this.server = new LocalTopicsServer();
+        this.server.start();
         initMaps();
     }
 

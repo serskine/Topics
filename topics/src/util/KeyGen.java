@@ -1,10 +1,12 @@
 package util;
 
 import java.util.Iterator;
+import java.util.concurrent.ThreadLocalRandom;
 
 public class KeyGen implements Iterator<Long> {
 
-    private static KeyGen INSTANCE = new KeyGen(System.currentTimeMillis());
+    // A random seed keeps ids from different processes from colliding, which matters for duplicate detection.
+    private static KeyGen INSTANCE = new KeyGen(ThreadLocalRandom.current().nextLong());
     private long current;
 
     public static long generate() {
@@ -21,7 +23,7 @@ public class KeyGen implements Iterator<Long> {
     }
 
     @Override
-    public Long next() {
+    public synchronized Long next() {
         return current++;
     }
 }
