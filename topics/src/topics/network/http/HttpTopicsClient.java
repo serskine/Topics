@@ -44,12 +44,15 @@ public class HttpTopicsClient implements TopicsClientProtocol {
     private volatile String clientId;
     private Thread poller;
 
-    /** @param server base address of the server, e.g. {@code http://localhost:8080} */
+    /** Creates an HTTP client using the default payload deserialization filter. */
     public HttpTopicsClient(final URI server) {
         this(server, "");
     }
 
     /**
+     * Creates an HTTP client with a custom payload deserialization allow-list.
+     *
+     * @param server base address of the server, e.g. {@code http://localhost:8080}
      * @param payloadAllowList extra class patterns that may be deserialized as payloads,
      *                         in {@link java.io.ObjectInputFilter.Config#createFilter} syntax.
      */
@@ -59,6 +62,7 @@ public class HttpTopicsClient implements TopicsClientProtocol {
         this.codec = new UdpCodec(payloadAllowList, HttpTopicsServer.MAX_BODY_SIZE);
     }
 
+    /** Starts asynchronous requests and the background notification poller. */
     @Override
     public synchronized void start() {
         if (isRunning()) {
@@ -73,6 +77,7 @@ public class HttpTopicsClient implements TopicsClientProtocol {
         poller.start();
     }
 
+    /** Stops polling and clears pending requests and subscriptions. */
     @Override
     public synchronized void stop() {
         http = null;
@@ -86,11 +91,13 @@ public class HttpTopicsClient implements TopicsClientProtocol {
         publishes.clear();
     }
 
+    /** Returns whether this client has been started. */
     @Override
     public boolean isRunning() {
         return http != null;
     }
 
+    /** Sends a subscription request asynchronously. */
     @Override
     public <T> void sendSubscriptionRequest(final SubscriptionRequest<T> request) {
         subscriptions.put(request.getId(), request);
@@ -103,6 +110,7 @@ public class HttpTopicsClient implements TopicsClientProtocol {
         });
     }
 
+    /** Sends an unsubscription request asynchronously. */
     @Override
     public <T> void sendUnsubscriptionRequest(final UnsubscriptionRequest<T> request) {
         unsubscriptions.put(request.getId(), request);
@@ -114,6 +122,7 @@ public class HttpTopicsClient implements TopicsClientProtocol {
         });
     }
 
+    /** Sends a publication request asynchronously. */
     @Override
     public <T> void sendPublishRequest(final PublishRequest<T> request) {
         publishes.put(request.getId(), request);
@@ -131,34 +140,39 @@ public class HttpTopicsClient implements TopicsClientProtocol {
         }
     }
 
+    /** Handles a subscription response, logging failures by default. */
     @Override
     public <T> void onSubscriptionResponse(final SubscriptionResponse<T> response) {
         logFailure("subscribe", response);
     }
 
+    /** Handles an unsubscription response, logging failures by default. */
     @Override
     public <T> void onUnsubscriptionResponse(final UnsubscriptionResponse<T> response) {
         logFailure("unsubscribe", response);
     }
 
+    /** Handles a publication response, logging failures by default. */
     @Override
     public <T> void onPublishResponse(final PublishResponse<T> response) {
         logFailure("publish", response);
     }
 
+    /** Logs a failed request response. */
     private void logFailure(final String action, final TopicMessage<?> response) {
         if (!response.isSuccess()) {
             Logger.warn("Failed to " + action + " " + response + ": " + response.getErrorMessages());
         }
     }
 
+    /** Builds a request with the client identity and timeout headers. */
     private HttpRequest.Builder builder(final String path, final String id, final Duration timeout) {
         return HttpRequest.newBuilder(URI.create(baseUri + path))
                 .timeout(timeout)
                 .header(HttpTopicsServer.CLIENT_HEADER, id);
     }
 
-    /** Sends asynchronously. {@code onError} gets a description if the request could not be completed. */
+    /** Sends a packet asynchronously and reports transport or decoding failures. */
     private void post(final String path, final UdpPacket packet, final Consumer<String> onError) {
         final HttpClient client = http;
         final String id = clientId;
@@ -192,6 +206,7 @@ public class HttpTopicsClient implements TopicsClientProtocol {
         });
     }
 
+    /** Long-polls for notifications until stopped, retrying after I/O failures. */
     private void pollLoop(final HttpClient client, final String id) {
         final HttpRequest request = builder("/poll", id, POLL_REQUEST_TIMEOUT).GET().build();
         boolean failing = false;
@@ -225,6 +240,7 @@ public class HttpTopicsClient implements TopicsClientProtocol {
         }
     }
 
+    /** Decodes and dispatches length-prefixed notification packets. */
     private void readNotifications(final byte[] body) throws IOException {
         final DataInputStream in = new DataInputStream(new ByteArrayInputStream(body));
         while (in.available() > 0) {
@@ -242,6 +258,7 @@ public class HttpTopicsClient implements TopicsClientProtocol {
         }
     }
 
+    /** Routes a decoded response or notification to its pending request or consumer. */
     private void handle(final UdpPacket packet) {
         final long id = packet.id();
         switch (packet.type()) {

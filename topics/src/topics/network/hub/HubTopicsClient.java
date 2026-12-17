@@ -29,20 +29,24 @@ public class HubTopicsClient implements TopicsClientProtocol {
 
         public final String description;
 
+        /** Creates a named client operation for failure reporting. */
         Action(final String description) {
             this.description = description;
         }
 
     }
 
+    /** Creates a client that fans requests out to all supplied clients. */
     public HubTopicsClient(final TopicsClientProtocol... allClientProtocols) {
         this.allClientProtocols = List.of(allClientProtocols);
     }
 
     /**
-     * Looks for a server on the discovery channel and returns a (not yet started) client that
-     * talks to it over TCP and UDP. Discovery is stopped before returning.
+     * Looks for a server using the application ID configured in {@code discovery} and returns a
+     * (not yet started) client that talks to it over TCP and UDP. Discovery is stopped before returning.
      *
+     * @param discovery discovery client configured for the desired application ID
+     * @param timeout maximum time to wait for a matching server
      * @throws IllegalStateException if no server is heard from within {@code timeout}
      */
     public static HubTopicsClient discover(final DiscoveryClient discovery, final Duration timeout) {
@@ -87,11 +91,13 @@ public class HubTopicsClient implements TopicsClientProtocol {
         }
     }
 
+    /** Returns whether every underlying client is running. */
     @Override
     public synchronized boolean isRunning() {
         return allClientProtocols.stream().allMatch(TopicsProtocol::isRunning);
     }
 
+    /** Sends a subscription request through every underlying client. */
     @Override
     public <T> void sendSubscriptionRequest(final SubscriptionRequest<T> request) {
         if (!isRunning()) {
@@ -101,6 +107,7 @@ public class HubTopicsClient implements TopicsClientProtocol {
         forEach(Action.SUBSCRIBE, client -> client.sendSubscriptionRequest(request));
     }
 
+    /** Sends an unsubscription request through every underlying client. */
     @Override
     public <T> void sendUnsubscriptionRequest(final UnsubscriptionRequest<T> request) {
         if (!isRunning()) {
@@ -110,6 +117,7 @@ public class HubTopicsClient implements TopicsClientProtocol {
         forEach(Action.UNSUBSCRIBE, client -> client.sendUnsubscriptionRequest(request));
     }
 
+    /** Sends a publication request through every underlying client. */
     @Override
     public <T> void sendPublishRequest(final PublishRequest<T> request) {
         if (!isRunning()) {
@@ -119,22 +127,25 @@ public class HubTopicsClient implements TopicsClientProtocol {
         forEach(Action.PUBLISH, client -> client.sendPublishRequest(request));
     }
 
+    /** Logs a subscription failure reported by an underlying client. */
     @Override
     public <T> void onSubscriptionResponse(final SubscriptionResponse<T> response) {
         logFailure(Action.SUBSCRIBE, response);
     }
 
+    /** Logs an unsubscription failure reported by an underlying client. */
     @Override
     public <T> void onUnsubscriptionResponse(final UnsubscriptionResponse<T> response) {
         logFailure(Action.UNSUBSCRIBE, response);
     }
 
+    /** Logs a publication failure reported by an underlying client. */
     @Override
     public <T> void onPublishResponse(final PublishResponse<T> response) {
         logFailure(Action.PUBLISH, response);
     }
 
-    // One failing transport must not stop the request from reaching the others.
+    /** Sends an operation to every client without letting one transport failure block others. */
     private void forEach(final Action action, final Consumer<TopicsClientProtocol> send) {
         for (TopicsClientProtocol client : allClientProtocols) {
             try {
@@ -145,6 +156,7 @@ public class HubTopicsClient implements TopicsClientProtocol {
         }
     }
 
+    /** Logs a failed response with its operation name. */
     private void logFailure(final Action action, final TopicMessage<?> response) {
         if (!response.isSuccess()) {
             Logger.warn("Failed to " + action.description + " " + response + ": " + response.getErrorMessages());

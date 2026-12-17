@@ -8,6 +8,7 @@ import util.RecentIds;
 
 import java.util.*;
 
+/** In-memory topic server that delivers messages to subscribers on the current process. */
 @SuppressWarnings({"ALL", "rawtypes"})
 public class LocalTopicsServer implements TopicsServerProtocol {
 
@@ -19,21 +20,25 @@ public class LocalTopicsServer implements TopicsServerProtocol {
 
     private volatile boolean running;
 
+    /** Enables request processing. */
     @Override
     public void start() {
         running = true;
     }
 
+    /** Disables request processing without discarding subscriptions. */
     @Override
     public void stop() {
         running = false;
     }
 
+    /** Returns whether requests are currently accepted. */
     @Override
     public boolean isRunning() {
         return running;
     }
 
+    /** Removes the matching subscription and reports whether the operation succeeded. */
     @Override
     public UnsubscriptionResponse unsubscribe(final UnsubscriptionRequest request) {
         if (!running) {
@@ -54,6 +59,7 @@ public class LocalTopicsServer implements TopicsServerProtocol {
         return unsubscriptionResponse;
     }
 
+    /** Delivers a payload once to each compatible subscriber, ignoring recent duplicate IDs. */
     @Override
     public <T> PublishResponse publish(final PublishRequest<T> request) {
         if (!running) {
@@ -77,16 +83,19 @@ public class LocalTopicsServer implements TopicsServerProtocol {
         return publishResponse;
     }
 
+    /** Delivers one payload to every subscriber in the supplied list. */
     protected <T> void notify(final T payload, final List<SubscriptionRequest<?>> subscribers) {
         for(SubscriptionRequest request : subscribers) {
             notifyIndividual(payload, request);
         }
     }
 
+    /** Invokes one subscription's consumer with the published payload. */
     protected <T> void notifyIndividual(final T payload, final SubscriptionRequest<T> request) {
         request.getConsumer().accept(payload);
     }
 
+    /** Adds the request's consumer to the matching topic. */
     @Override
     public <T> SubscriptionResponse<T> subscribe(SubscriptionRequest<T> request) {
         if (!running) {
@@ -103,16 +112,19 @@ public class LocalTopicsServer implements TopicsServerProtocol {
         return subscriptionResponse;
     }
 
+    /** No-op because local requests receive responses synchronously. */
     @Override
     public <T> void sendSubscriptionResponse(SubscriptionResponse<T> response) {
 
     }
 
+    /** No-op because local requests receive responses synchronously. */
     @Override
     public <T> void sendUnsubscriptionResponse(UnsubscriptionResponse<T> response) {
 
     }
 
+    /** No-op because local requests receive responses synchronously. */
     @Override
     public <T> void sendPublishResponse(PublishResponse<T> response) {
 

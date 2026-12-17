@@ -32,11 +32,15 @@ public class UdpTopicsClient implements TopicsClientProtocol {
 
     private volatile DatagramSocket socket;
 
+    /** Creates a client for a UDP topics server. */
     public UdpTopicsClient(final InetSocketAddress server) {
         this(server, "");
     }
 
     /**
+     * Creates a client with a custom payload deserialization allow-list.
+     *
+     * @param server address of the UDP topics server
      * @param payloadAllowList extra class patterns that may be deserialized as payloads,
      *                         in {@link java.io.ObjectInputFilter.Config#createFilter} syntax.
      */
@@ -70,6 +74,7 @@ public class UdpTopicsClient implements TopicsClientProtocol {
         receiver.start();
     }
 
+    /** Closes the socket and clears pending requests and subscriptions. */
     @Override
     public synchronized void stop() {
         final DatagramSocket closing = socket;
@@ -82,12 +87,14 @@ public class UdpTopicsClient implements TopicsClientProtocol {
         publishes.clear();
     }
 
+    /** Returns whether the UDP socket is open. */
     @Override
     public boolean isRunning() {
         final DatagramSocket current = socket;
         return current != null && !current.isClosed();
     }
 
+    /** Sends a subscription request and reports any immediate send failure. */
     @Override
     public <T> void sendSubscriptionRequest(final SubscriptionRequest<T> request) {
         subscriptions.put(request.getId(), request);
@@ -101,6 +108,7 @@ public class UdpTopicsClient implements TopicsClientProtocol {
         }
     }
 
+    /** Sends an unsubscription request and reports any immediate send failure. */
     @Override
     public <T> void sendUnsubscriptionRequest(final UnsubscriptionRequest<T> request) {
         unsubscriptions.put(request.getId(), request);
@@ -113,6 +121,7 @@ public class UdpTopicsClient implements TopicsClientProtocol {
         }
     }
 
+    /** Sends a publication request and reports any immediate send failure. */
     @Override
     public <T> void sendPublishRequest(final PublishRequest<T> request) {
         publishes.put(request.getId(), request);
@@ -128,28 +137,32 @@ public class UdpTopicsClient implements TopicsClientProtocol {
         }
     }
 
+    /** Handles a subscription response, logging failures by default. */
     @Override
     public <T> void onSubscriptionResponse(final SubscriptionResponse<T> response) {
         logFailure("subscribe", response);
     }
 
+    /** Handles an unsubscription response, logging failures by default. */
     @Override
     public <T> void onUnsubscriptionResponse(final UnsubscriptionResponse<T> response) {
         logFailure("unsubscribe", response);
     }
 
+    /** Handles a publication response, logging failures by default. */
     @Override
     public <T> void onPublishResponse(final PublishResponse<T> response) {
         logFailure("publish", response);
     }
 
+    /** Logs a failed request response. */
     private void logFailure(final String action, final TopicMessage<?> response) {
         if (!response.isSuccess()) {
             Logger.warn("Failed to " + action + " " + response + ": " + response.getErrorMessages());
         }
     }
 
-    /** @return an error description, or null if the packet was sent. */
+    /** Sends a packet and returns an error description on failure. */
     private String send(final UdpPacket packet) {
         final DatagramSocket current = socket;
         if (current == null || current.isClosed()) {
@@ -164,6 +177,7 @@ public class UdpTopicsClient implements TopicsClientProtocol {
         }
     }
 
+    /** Receives and dispatches packets until the socket closes. */
     private void listen(final DatagramSocket socket) {
         final byte[] buffer = new byte[UdpCodec.MAX_PACKET_SIZE];
         while (!socket.isClosed()) {
@@ -184,6 +198,7 @@ public class UdpTopicsClient implements TopicsClientProtocol {
         }
     }
 
+    /** Routes a decoded packet to the matching request or subscription. */
     private void handle(final UdpPacket packet) {
         final long id = packet.id();
         switch (packet.type()) {

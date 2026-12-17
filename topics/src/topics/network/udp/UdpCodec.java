@@ -14,15 +14,18 @@ import java.io.ObjectOutputStream;
  */
 public final class UdpCodec {
 
+    /** Maximum size of a UDP datagram payload. */
     public static final int MAX_PACKET_SIZE = 65507;
 
     private final ObjectInputFilter filter;
     private final int maxEncodedSize;
 
+    /** Creates a codec using the UDP datagram size limit. */
     public UdpCodec(String payloadAllowList) {
         this(payloadAllowList, MAX_PACKET_SIZE);
     }
 
+    /** Creates a codec with a caller-selected encoded packet size limit. */
     public UdpCodec(String payloadAllowList, int maxEncodedSize) {
         this.maxEncodedSize = maxEncodedSize;
         final StringBuilder pattern = new StringBuilder("topics.network.udp.*;java.lang.*;java.util.*;");
@@ -33,6 +36,7 @@ public final class UdpCodec {
         this.filter = ObjectInputFilter.Config.createFilter(pattern.toString());
     }
 
+    /** Serializes a packet and rejects it if it exceeds the configured size limit. */
     public byte[] encode(UdpPacket packet) throws IOException {
         final ByteArrayOutputStream bytes = new ByteArrayOutputStream();
         try (ObjectOutputStream out = new ObjectOutputStream(bytes)) {
@@ -44,6 +48,7 @@ public final class UdpCodec {
         return bytes.toByteArray();
     }
 
+    /** Deserializes and validates a packet using the configured class allow-list. */
     public UdpPacket decode(byte[] data, int offset, int length) throws IOException, ClassNotFoundException {
         try (ObjectInputStream in = new ObjectInputStream(new ByteArrayInputStream(data, offset, length))) {
             in.setObjectInputFilter(filter);

@@ -30,19 +30,43 @@ public class DiscoveryTest {
 
     @Test
     public void testMessageRoundTrip() {
-        final byte[] data = DiscoveryMessage.announce("abc-123", 1000, 2000, 3000).encode();
-        assertEquals(DiscoveryMessage.announce("abc-123", 1000, 2000, 3000),
+        final byte[] data = DiscoveryMessage.announce("inventory-prod", "abc-123", 1000, 2000, 3000).encode();
+        assertEquals(DiscoveryMessage.announce("inventory-prod", "abc-123", 1000, 2000, 3000),
             DiscoveryMessage.parse(data, 0, data.length).orElseThrow());
-        final byte[] who = DiscoveryMessage.who().encode();
-        assertEquals(DiscoveryMessage.Type.WHO, DiscoveryMessage.parse(who, 0, who.length).orElseThrow().type());
+        final byte[] who = DiscoveryMessage.who("inventory-prod").encode();
+        assertEquals(DiscoveryMessage.who("inventory-prod"),
+            DiscoveryMessage.parse(who, 0, who.length).orElseThrow());
+        final byte[] bye = DiscoveryMessage.bye("inventory-prod", "abc-123").encode();
+        assertEquals(DiscoveryMessage.bye("inventory-prod", "abc-123"),
+            DiscoveryMessage.parse(bye, 0, bye.length).orElseThrow());
     }
 
     @Test
     public void testInvalidMessagesAreRejected() {
-        for (String text : List.of("", "hello", "TOPICS1 ANNOUNCE id 0 2 3", "TOPICS1 ANNOUNCE id x 2 3",
-            "TOPICS1 ANNOUNCE bad_id 1 2 3", "TOPICS1 ANNOUNCE id 70000 2 3", "TOPICS1 NOPE")) {
+        for (String text : List.of("", "hello", "TOPICS1 ANNOUNCE id 1 2 3",
+            "TOPICS2 ANNOUNCE inventory-prod id 0 2 3", "TOPICS2 ANNOUNCE inventory-prod id x 2 3 4",
+            "TOPICS2 ANNOUNCE inventory-prod bad_id 1 2 3 4",
+            "TOPICS2 ANNOUNCE inventory-prod id 70000 2 3 4", "TOPICS2 WHO invalid/id", "TOPICS2 NOPE")) {
             final byte[] bytes = text.getBytes();
             assertTrue(DiscoveryMessage.parse(bytes, 0, bytes.length).isEmpty(), text);
+        }
+    }
+
+    @Test
+    public void testDiscoveryRequiresMatchingApplicationId() throws Exception {
+        final int discoveryPort = freeUdpPort();
+        final LocalTopicsServer local = new LocalTopicsServer();
+        try (HubTopicsServer hub = new HubTopicsServer(local, 0, 0, discoveryPort, "inventory-prod")) {
+            hub.start();
+            final ServerRegistry registry = new ServerRegistry(null, Duration.ofSeconds(30));
+            final DiscoveryClient discovery = new DiscoveryClient(
+                "billing-prod", registry, discoveryPort, Duration.ofMillis(100),
+                List.of(new InetSocketAddress(InetAddress.getLoopbackAddress(), discoveryPort)), false);
+            try (discovery) {
+                discovery.start();
+                assertTrue(registry.awaitLive(Duration.ofMillis(600)).isEmpty());
+                assertTrue(registry.known().isEmpty());
+            }
         }
     }
 
@@ -72,7 +96,7 @@ public class DiscoveryTest {
     public void testClientFindsServerWithRandomPortsAndPublishes() throws Exception {
         final int discoveryPort = freeUdpPort();
         final LocalTopicsServer local = new LocalTopicsServer();
-        try (HubTopicsServer hub = new HubTopicsServer(local, 0, 0, discoveryPort)) {
+        try (HubTopicsServer hub = new HubTopicsServer(local, 0, 0, discoveryPort, "test-app")) {
             hub.start();
             assertTrue(hub.getTcpPort() > 0);
             assertTrue(hub.getUdpPort() > 0);
@@ -81,7 +105,8 @@ public class DiscoveryTest {
             hub.subscribe(String.class, received::add);
 
             final DiscoveryClient discovery = new DiscoveryClient(
-                new ServerRegistry(null, Duration.ofSeconds(30)), discoveryPort, Duration.ofMillis(200),
+                "test-app", new ServerRegistry(null, Duration.ofSeconds(30)), discoveryPort,
+                Duration.ofMillis(200),
                 List.of(new InetSocketAddress(InetAddress.getLoopbackAddress(), discoveryPort)), false);
 
             try (HubTopicsClient client = HubTopicsClient.discover(discovery, Duration.ofSeconds(10))) {
@@ -97,7 +122,8 @@ public class DiscoveryTest {
     @Test
     public void testDiscoveryTimesOutWithoutServer() throws Exception {
         final DiscoveryClient discovery = new DiscoveryClient(
-            new ServerRegistry(null, Duration.ofSeconds(30)), freeUdpPort(), Duration.ofMillis(100), List.of(), false);
+            "test-app", new ServerRegistry(null, Duration.ofSeconds(30)), freeUdpPort(),
+            Duration.ofMillis(100), List.of(), false);
         assertThrows(IllegalStateException.class, () -> HubTopicsClient.discover(discovery, Duration.ofMillis(500)));
         assertFalse(discovery.isRunning());
     }

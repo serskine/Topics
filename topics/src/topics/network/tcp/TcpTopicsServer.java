@@ -37,6 +37,7 @@ public class TcpTopicsServer implements TopicsServerProtocol {
         final DataOutputStream out;
         final Map<Long, SubscriptionRequest<Object>> subscriptions = new ConcurrentHashMap<>();
 
+        /** Creates a connection wrapper with an output stream for framed replies. */
         Connection(Socket socket) throws IOException {
             this.socket = socket;
             this.out = new DataOutputStream(socket.getOutputStream());
@@ -53,11 +54,16 @@ public class TcpTopicsServer implements TopicsServerProtocol {
 
     private ServerSocket serverSocket;
 
+    /** Creates a TCP server with the default payload deserialization filter. */
     public TcpTopicsServer(final TopicsServerProtocol delegate, final int port) {
         this(delegate, port, "");
     }
 
     /**
+     * Creates a TCP server with a custom payload deserialization allow-list.
+     *
+     * @param delegate server that processes requests
+     * @param port local TCP port, or 0 to choose a free port
      * @param payloadAllowList extra class patterns that may be deserialized as payloads,
      *                         in {@link java.io.ObjectInputFilter.Config#createFilter} syntax.
      */
@@ -67,6 +73,7 @@ public class TcpTopicsServer implements TopicsServerProtocol {
         this.codec = new UdpCodec(payloadAllowList, MAX_FRAME_SIZE);
     }
 
+    /** Opens the listening socket and starts accepting client connections. */
     @Override
     public synchronized void start() {
         if (serverSocket != null) {
@@ -85,15 +92,18 @@ public class TcpTopicsServer implements TopicsServerProtocol {
         Logger.info("TCP topics server listening on port " + newSocket.getLocalPort());
     }
 
+    /** Returns the bound port, or the configured port before startup. */
     public synchronized int getPort() {
         return serverSocket != null ? serverSocket.getLocalPort() : port;
     }
 
+    /** Returns whether the listening socket is open. */
     @Override
     public synchronized boolean isRunning() {
         return serverSocket != null;
     }
 
+    /** Closes the listener and all active client connections. */
     @Override
     public void stop() {
         final ServerSocket closing;
@@ -113,6 +123,7 @@ public class TcpTopicsServer implements TopicsServerProtocol {
         }
     }
 
+    /** Accepts clients and starts one reader thread per connection. */
     private void acceptLoop(final ServerSocket listening) {
         while (!listening.isClosed()) {
             try {
@@ -130,6 +141,7 @@ public class TcpTopicsServer implements TopicsServerProtocol {
         }
     }
 
+    /** Reads frames from a client until it disconnects, then releases its subscriptions. */
     private void serve(final Connection connection) {
         try (DataInputStream in = new DataInputStream(connection.socket.getInputStream())) {
             while (true) {
@@ -152,6 +164,7 @@ public class TcpTopicsServer implements TopicsServerProtocol {
         }
     }
 
+    /** Removes a disconnected client and cancels all of its subscriptions. */
     private void disconnect(final Connection connection) {
         connections.remove(connection);
         closeQuietly(connection.socket);
@@ -161,6 +174,7 @@ public class TcpTopicsServer implements TopicsServerProtocol {
         connection.subscriptions.clear();
     }
 
+    /** Closes a socket while ignoring close failures. */
     private static void closeQuietly(final Socket socket) {
         try {
             socket.close();
@@ -168,6 +182,7 @@ public class TcpTopicsServer implements TopicsServerProtocol {
         }
     }
 
+    /** Dispatches an inbound request while exposing its connection to response callbacks. */
     private void handle(final Inbound message) {
         inbound.set(message);
         try {
@@ -182,6 +197,7 @@ public class TcpTopicsServer implements TopicsServerProtocol {
         }
     }
 
+    /** Resolves a requested topic class and registers its forwarding subscription. */
     private void handleSubscribe(final Inbound message) {
         final UdpPacket packet = message.packet();
         final Connection connection = message.connection();
@@ -198,6 +214,7 @@ public class TcpTopicsServer implements TopicsServerProtocol {
         }
     }
 
+    /** Cancels the subscription identified by the inbound request. */
     private void handleUnsubscribe(final Inbound message) {
         final long id = message.packet().id();
         final SubscriptionRequest<Object> original = message.connection().subscriptions.remove(id);
@@ -208,6 +225,7 @@ public class TcpTopicsServer implements TopicsServerProtocol {
         onUnsubscriptionRequest(new UnsubscriptionRequest<>(original));
     }
 
+    /** Publishes an inbound serializable payload to the delegate. */
     private void handlePublish(final Inbound message) {
         final Serializable payload = message.packet().payload();
         if (payload == null) {
@@ -217,6 +235,7 @@ public class TcpTopicsServer implements TopicsServerProtocol {
         onPublishRequest(new PublishRequest<>(payload, message.packet().id()));
     }
 
+    /** Forwards a serializable notification to one subscribed TCP connection. */
     private void forward(final Connection target, final long subscriptionId, final Object payload) {
         if (!(payload instanceof Serializable serializable)) {
             Logger.warn("Not forwarding non-serializable payload " + payload);
@@ -225,6 +244,7 @@ public class TcpTopicsServer implements TopicsServerProtocol {
         send(target, UdpPacket.request(UdpPacket.Type.NOTIFY, subscriptionId, null, serializable));
     }
 
+    /** Sends a response for the current inbound request. */
     private void reply(final UdpPacket.Type type, final long id, final List<String> errors) {
         final Inbound current = inbound.get();
         if (current != null) {
@@ -232,6 +252,7 @@ public class TcpTopicsServer implements TopicsServerProtocol {
         }
     }
 
+    /** Encodes and sends a length-prefixed packet to a client. */
     private void send(final Connection target, final UdpPacket packet) {
         try {
             final byte[] bytes = codec.encode(packet);
@@ -246,21 +267,25 @@ public class TcpTopicsServer implements TopicsServerProtocol {
         }
     }
 
+    /** Forwards a subscription request to the delegate while this server is running. */
     @Override
     public <T> SubscriptionResponse<T> subscribe(final SubscriptionRequest<T> request) {
         return isRunning() ? delegate.subscribe(request) : TopicsProtocol.notRunning(request);
     }
 
+    /** Forwards an unsubscription request to the delegate while this server is running. */
     @Override
     public <T> UnsubscriptionResponse<T> unsubscribe(final UnsubscriptionRequest<T> request) {
         return isRunning() ? delegate.unsubscribe(request) : TopicsProtocol.notRunning(request);
     }
 
+    /** Forwards a publication request to the delegate while this server is running. */
     @Override
     public <T> PublishResponse<T> publish(final PublishRequest<T> request) {
         return isRunning() ? delegate.publish(request) : TopicsProtocol.notRunning(request);
     }
 
+    /** Replies to the current client with the subscription result. */
     @Override
     public <T> void sendSubscriptionResponse(final SubscriptionResponse<T> response) {
         final Inbound current = inbound.get();
@@ -273,6 +298,7 @@ public class TcpTopicsServer implements TopicsServerProtocol {
         reply(UdpPacket.Type.SUBSCRIBE_RESPONSE, current.packet().id(), response.getErrorMessages());
     }
 
+    /** Replies to the current client with the unsubscription result. */
     @Override
     public <T> void sendUnsubscriptionResponse(final UnsubscriptionResponse<T> response) {
         final Inbound current = inbound.get();
@@ -281,6 +307,7 @@ public class TcpTopicsServer implements TopicsServerProtocol {
         }
     }
 
+    /** Replies to the current client with the publication result. */
     @Override
     public <T> void sendPublishResponse(final PublishResponse<T> response) {
         final Inbound current = inbound.get();

@@ -31,6 +31,7 @@ public class HubTopicsServer implements TopicsServerProtocol {
     private TcpTopicsServer tcpServer;
     private UdpTopicsServer udpServer;
 
+    /** Creates a hub with local, TCP, and UDP delivery but no network discovery. */
     public HubTopicsServer(final LocalTopicsServer delegateServer, final int tcpPort, final int udpPort) {
         this(
             delegateServer,
@@ -43,33 +44,44 @@ public class HubTopicsServer implements TopicsServerProtocol {
 
     /**
      * Like the three-argument constructor, and also announces the actual TCP and UDP ports on the
-     * discovery channel so clients can find this server. Use port 0 for the TCP and UDP ports to
-     * have the operating system pick free ones.
+     * discovery channel so clients in the same application can find this server. Use port 0 for
+     * the TCP and UDP ports to have the operating system pick free ones.
+     *
+     * @param delegateServer local server that handles topic messages
+     * @param tcpPort local TCP port, or 0 to choose a free port
+     * @param udpPort local UDP port, or 0 to choose a free port
+     * @param discoveryPort port used for discovery datagrams
+     * @param applicationId namespace clients must use to discover this server
      */
     public HubTopicsServer(final LocalTopicsServer delegateServer, final int tcpPort, final int udpPort,
-                           final int discoveryPort) {
+                           final int discoveryPort, final String applicationId) {
         this(delegateServer, tcpPort, udpPort);
-        extras.add(new DiscoveryBroadcaster(UUID.randomUUID().toString(), this::getTcpPort, this::getUdpPort,
-            discoveryPort, Duration.ofSeconds(5), List.of()));
+        extras.add(new DiscoveryBroadcaster(applicationId, UUID.randomUUID().toString(), this::getTcpPort,
+            this::getUdpPort, discoveryPort, Duration.ofSeconds(5), List.of()));
     }
 
-    /** @return the TCP port in use, or 0 if this hub has no TCP server. */
+    /** Returns the TCP port in use, or 0 if this hub has no TCP server. */
     public int getTcpPort() {
         return tcpServer == null ? 0 : tcpServer.getPort();
     }
 
-    /** @return the UDP port in use, or 0 if this hub has no UDP server. */
+    /** Returns the UDP port in use, or 0 if this hub has no UDP server. */
     public int getUdpPort() {
         return udpServer == null ? 0 : udpServer.getPort();
     }
 
-    /** @param transports servers that must already wrap {@code delegate}. */
+    /**
+     * Creates a hub around an existing delegate and its transport servers.
+     *
+     * @param delegate server that handles subscriptions and publications
+     * @param transports servers that already wrap {@code delegate}
+     */
     public HubTopicsServer(final TopicsServerProtocol delegate, final TopicsServerProtocol... transports) {
         this.delegate = Objects.requireNonNull(delegate, "delegate");
         this.transports = List.of(transports);
     }
 
-    /** Starts the delegate, then every transport. If one fails, everything started so far is stopped. */
+    /** Starts the delegate, transports, and extras; stops everything started if startup fails. */
     @Override
     public synchronized void start() {
         try {
@@ -86,7 +98,7 @@ public class HubTopicsServer implements TopicsServerProtocol {
         }
     }
 
-    /** Stops every transport, then the delegate, even if one of them fails to stop. */
+    /** Stops every extra and transport, then the delegate, even if one fails to stop. */
     @Override
     public synchronized void stop() {
         final List<TopicsProtocol> all = new ArrayList<>(extras);
@@ -101,37 +113,44 @@ public class HubTopicsServer implements TopicsServerProtocol {
         }
     }
 
+    /** Returns whether the delegate, every transport, and every extra are running. */
     @Override
     public synchronized boolean isRunning() {
         return delegate.isRunning() && transports.stream().allMatch(TopicsProtocol::isRunning)
             && extras.stream().allMatch(TopicsProtocol::isRunning);
     }
 
+    /** Subscribes through the delegate, or returns a failure if this hub is stopped. */
     @Override
     public <T> SubscriptionResponse<T> subscribe(final SubscriptionRequest<T> request) {
         return isRunning() ? delegate.subscribe(request) : TopicsProtocol.notRunning(request);
     }
 
+    /** Unsubscribes through the delegate, or returns a failure if this hub is stopped. */
     @Override
     public <T> UnsubscriptionResponse<T> unsubscribe(final UnsubscriptionRequest<T> request) {
         return isRunning() ? delegate.unsubscribe(request) : TopicsProtocol.notRunning(request);
     }
 
+    /** Publishes through the delegate, or returns a failure if this hub is stopped. */
     @Override
     public <T> PublishResponse<T> publish(final PublishRequest<T> request) {
         return isRunning() ? delegate.publish(request) : TopicsProtocol.notRunning(request);
     }
 
+    /** Forwards a subscription response to the delegate. */
     @Override
     public <T> void sendSubscriptionResponse(final SubscriptionResponse<T> response) {
         delegate.sendSubscriptionResponse(response);
     }
 
+    /** Forwards an unsubscription response to the delegate. */
     @Override
     public <T> void sendUnsubscriptionResponse(final UnsubscriptionResponse<T> response) {
         delegate.sendUnsubscriptionResponse(response);
     }
 
+    /** Forwards a publication response to the delegate. */
     @Override
     public <T> void sendPublishResponse(final PublishResponse<T> response) {
         delegate.sendPublishResponse(response);

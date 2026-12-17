@@ -38,11 +38,16 @@ public class UdpTopicsServer implements TopicsServerProtocol {
 
     private DatagramSocket socket;
 
+    /** Creates a UDP server with the default payload deserialization filter. */
     public UdpTopicsServer(final TopicsServerProtocol delegate, final int port) {
         this(delegate, port, "");
     }
 
     /**
+     * Creates a UDP server with a custom payload deserialization allow-list.
+     *
+     * @param delegate server that processes requests
+     * @param port local UDP port, or 0 to choose a free port
      * @param payloadAllowList extra class patterns that may be deserialized as payloads,
      *                         in {@link java.io.ObjectInputFilter.Config#createFilter} syntax.
      */
@@ -52,6 +57,7 @@ public class UdpTopicsServer implements TopicsServerProtocol {
         this.codec = new UdpCodec(payloadAllowList);
     }
 
+    /** Binds the UDP socket and starts receiving client datagrams. */
     @Override
     public synchronized void start() {
         if (socket != null) {
@@ -70,15 +76,18 @@ public class UdpTopicsServer implements TopicsServerProtocol {
         Logger.info("UDP topics server listening on port " + newSocket.getLocalPort());
     }
 
+    /** Returns the bound port, or the configured port before startup. */
     public synchronized int getPort() {
         return socket != null ? socket.getLocalPort() : port;
     }
 
+    /** Returns whether the UDP socket is open. */
     @Override
     public synchronized boolean isRunning() {
         return socket != null;
     }
 
+    /** Closes the socket and removes all remote subscriptions. */
     @Override
     public synchronized void stop() {
         if (socket != null) {
@@ -91,6 +100,7 @@ public class UdpTopicsServer implements TopicsServerProtocol {
         subscriptions.clear();
     }
 
+    /** Receives, decodes, and dispatches datagrams until the socket closes. */
     private void listen(final DatagramSocket listening) {
         final byte[] buffer = new byte[UdpCodec.MAX_PACKET_SIZE];
         while (!listening.isClosed()) {
@@ -112,6 +122,7 @@ public class UdpTopicsServer implements TopicsServerProtocol {
         }
     }
 
+    /** Dispatches an inbound request while exposing its sender to response callbacks. */
     private void handle(final Inbound message) {
         inbound.set(message);
         try {
@@ -126,6 +137,7 @@ public class UdpTopicsServer implements TopicsServerProtocol {
         }
     }
 
+    /** Resolves a requested topic class and registers its forwarding subscription. */
     private void handleSubscribe(final Inbound message) {
         final UdpPacket packet = message.packet();
         final SubscriptionKey key = new SubscriptionKey(message.sender(), packet.id());
@@ -142,6 +154,7 @@ public class UdpTopicsServer implements TopicsServerProtocol {
         }
     }
 
+    /** Cancels the subscription identified by the sender address and request ID. */
     private void handleUnsubscribe(final Inbound message) {
         final long id = message.packet().id();
         final SubscriptionRequest<Object> original = subscriptions.remove(new SubscriptionKey(message.sender(), id));
@@ -152,6 +165,7 @@ public class UdpTopicsServer implements TopicsServerProtocol {
         onUnsubscriptionRequest(new UnsubscriptionRequest<>(original));
     }
 
+    /** Publishes an inbound serializable payload to the delegate. */
     private void handlePublish(final Inbound message) {
         final Serializable payload = message.packet().payload();
         if (payload == null) {
@@ -161,6 +175,7 @@ public class UdpTopicsServer implements TopicsServerProtocol {
         onPublishRequest(new PublishRequest<>(payload, message.packet().id()));
     }
 
+    /** Forwards a serializable notification to one subscribed UDP endpoint. */
     private void forward(final SocketAddress target, final long subscriptionId, final Object payload) {
         if (!(payload instanceof Serializable serializable)) {
             Logger.warn("Not forwarding non-serializable payload " + payload);
@@ -169,6 +184,7 @@ public class UdpTopicsServer implements TopicsServerProtocol {
         send(target, UdpPacket.request(UdpPacket.Type.NOTIFY, subscriptionId, null, serializable));
     }
 
+    /** Sends a response for the current inbound request. */
     private void reply(final UdpPacket.Type type, final long id, final List<String> errors) {
         final Inbound current = inbound.get();
         if (current != null) {
@@ -176,6 +192,7 @@ public class UdpTopicsServer implements TopicsServerProtocol {
         }
     }
 
+    /** Encodes and sends a packet to a remote endpoint when the server is running. */
     private void send(final SocketAddress target, final UdpPacket packet) {
         final DatagramSocket current;
         synchronized (this) {
@@ -192,21 +209,25 @@ public class UdpTopicsServer implements TopicsServerProtocol {
         }
     }
 
+    /** Forwards a subscription request to the delegate while this server is running. */
     @Override
     public <T> SubscriptionResponse<T> subscribe(final SubscriptionRequest<T> request) {
         return isRunning() ? delegate.subscribe(request) : TopicsProtocol.notRunning(request);
     }
 
+    /** Forwards an unsubscription request to the delegate while this server is running. */
     @Override
     public <T> UnsubscriptionResponse<T> unsubscribe(final UnsubscriptionRequest<T> request) {
         return isRunning() ? delegate.unsubscribe(request) : TopicsProtocol.notRunning(request);
     }
 
+    /** Forwards a publication request to the delegate while this server is running. */
     @Override
     public <T> PublishResponse<T> publish(final PublishRequest<T> request) {
         return isRunning() ? delegate.publish(request) : TopicsProtocol.notRunning(request);
     }
 
+    /** Replies to the current sender with the subscription result. */
     @Override
     public <T> void sendSubscriptionResponse(final SubscriptionResponse<T> response) {
         final Inbound current = inbound.get();
@@ -219,6 +240,7 @@ public class UdpTopicsServer implements TopicsServerProtocol {
         reply(UdpPacket.Type.SUBSCRIBE_RESPONSE, current.packet().id(), response.getErrorMessages());
     }
 
+    /** Replies to the current sender with the unsubscription result. */
     @Override
     public <T> void sendUnsubscriptionResponse(final UnsubscriptionResponse<T> response) {
         final Inbound current = inbound.get();
@@ -227,6 +249,7 @@ public class UdpTopicsServer implements TopicsServerProtocol {
         }
     }
 
+    /** Replies to the current sender with the publication result. */
     @Override
     public <T> void sendPublishResponse(final PublishResponse<T> response) {
         final Inbound current = inbound.get();

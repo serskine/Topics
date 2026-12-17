@@ -31,6 +31,7 @@ import java.util.regex.Pattern;
 @SuppressWarnings({"unchecked", "rawtypes"})
 public class HttpTopicsServer implements TopicsServerProtocol {
 
+    /** HTTP header used to identify a client's long-poll session. */
     public static final String CLIENT_HEADER = "X-Topics-Client";
     static final int MAX_BODY_SIZE = 16 * 1024 * 1024;
     static final long POLL_TIMEOUT_SECONDS = 25;
@@ -52,6 +53,7 @@ public class HttpTopicsServer implements TopicsServerProtocol {
         final UdpPacket packet;
         UdpPacket reply;
 
+        /** Creates an inbound request context for one HTTP exchange. */
         Inbound(Session session, UdpPacket packet) {
             this.session = session;
             this.packet = packet;
@@ -68,11 +70,16 @@ public class HttpTopicsServer implements TopicsServerProtocol {
     private ExecutorService executor;
     private ScheduledExecutorService reaper;
 
+    /** Creates an HTTP server using the default payload deserialization filter. */
     public HttpTopicsServer(final TopicsServerProtocol delegate, final int port) {
         this(delegate, port, "");
     }
 
     /**
+     * Creates an HTTP server with a custom payload deserialization allow-list.
+     *
+     * @param delegate server that processes requests
+     * @param port local HTTP port, or 0 to choose a free port
      * @param payloadAllowList extra class patterns that may be deserialized as payloads,
      *                         in {@link java.io.ObjectInputFilter.Config#createFilter} syntax.
      */
@@ -82,6 +89,7 @@ public class HttpTopicsServer implements TopicsServerProtocol {
         this.codec = new UdpCodec(payloadAllowList, MAX_BODY_SIZE);
     }
 
+    /** Binds the HTTP endpoint, starts request workers, and schedules session cleanup. */
     @Override
     public synchronized void start() {
         if (httpServer != null) {
@@ -115,15 +123,18 @@ public class HttpTopicsServer implements TopicsServerProtocol {
         Logger.info("HTTP topics server listening on port " + newServer.getAddress().getPort());
     }
 
+    /** Returns the bound port, or the configured port before startup. */
     public synchronized int getPort() {
         return httpServer != null ? httpServer.getAddress().getPort() : port;
     }
 
+    /** Returns whether the HTTP endpoint is running. */
     @Override
     public synchronized boolean isRunning() {
         return httpServer != null;
     }
 
+    /** Stops the HTTP endpoint, workers, reaper, and all client sessions. */
     @Override
     public void stop() {
         final HttpServer closing;
@@ -145,6 +156,7 @@ public class HttpTopicsServer implements TopicsServerProtocol {
         }
     }
 
+    /** Removes sessions that have not polled within the configured timeout. */
     private void expireSessions() {
         final long limit = TimeUnit.SECONDS.toNanos(SESSION_TIMEOUT_SECONDS);
         sessions.forEach((id, session) -> {
@@ -154,6 +166,7 @@ public class HttpTopicsServer implements TopicsServerProtocol {
         });
     }
 
+    /** Ends a session and cancels all of its subscriptions. */
     private void endSession(final String id) {
         final Session session = sessions.remove(id);
         if (session == null) {
@@ -165,6 +178,7 @@ public class HttpTopicsServer implements TopicsServerProtocol {
         session.subscriptions.clear();
     }
 
+    /** Finds or creates the session named by the request header. */
     private Session session(final HttpExchange exchange) {
         final String id = exchange.getRequestHeaders().getFirst(CLIENT_HEADER);
         if (id == null || !CLIENT_ID.matcher(id).matches()) {
@@ -181,6 +195,7 @@ public class HttpTopicsServer implements TopicsServerProtocol {
         return sessions.computeIfAbsent(id, key -> new Session());
     }
 
+    /** Validates and dispatches one subscribe, unsubscribe, or publish request. */
     private void rpc(final HttpExchange exchange, final UdpPacket.Type expected, final boolean needsSession) throws IOException {
         try (exchange) {
             if (!"POST".equals(exchange.getRequestMethod())) {
@@ -228,6 +243,7 @@ public class HttpTopicsServer implements TopicsServerProtocol {
         }
     }
 
+    /** Waits for queued notifications and writes a bounded batch to the client. */
     private void poll(final HttpExchange exchange) throws IOException {
         try (exchange) {
             if (!"GET".equals(exchange.getRequestMethod())) {
@@ -266,6 +282,7 @@ public class HttpTopicsServer implements TopicsServerProtocol {
         }
     }
 
+    /** Writes an HTTP status and optional binary response body. */
     private static void respond(final HttpExchange exchange, final int status, final byte[] body) throws IOException {
         if (body == null) {
             exchange.sendResponseHeaders(status, -1);
@@ -278,6 +295,7 @@ public class HttpTopicsServer implements TopicsServerProtocol {
         }
     }
 
+    /** Resolves a topic class and registers a session-scoped subscription. */
     private void handleSubscribe(final Inbound message) {
         final UdpPacket packet = message.packet;
         final Session session = message.session;
@@ -294,6 +312,7 @@ public class HttpTopicsServer implements TopicsServerProtocol {
         }
     }
 
+    /** Cancels the session subscription identified by the request ID. */
     private void handleUnsubscribe(final Inbound message) {
         final long id = message.packet.id();
         final SubscriptionRequest<Object> original = message.session.subscriptions.remove(id);
@@ -304,6 +323,7 @@ public class HttpTopicsServer implements TopicsServerProtocol {
         onUnsubscriptionRequest(new UnsubscriptionRequest<>(original));
     }
 
+    /** Publishes an inbound serializable payload to the delegate. */
     private void handlePublish(final Inbound message) {
         final Serializable payload = message.packet.payload();
         if (payload == null) {
@@ -313,6 +333,7 @@ public class HttpTopicsServer implements TopicsServerProtocol {
         onPublishRequest(new PublishRequest<>(payload, message.packet.id()));
     }
 
+    /** Queues a serializable notification for a client's next poll. */
     private void forward(final Session target, final long subscriptionId, final Object payload) {
         if (!(payload instanceof Serializable serializable)) {
             Logger.warn("Not forwarding non-serializable payload " + payload);
@@ -323,6 +344,7 @@ public class HttpTopicsServer implements TopicsServerProtocol {
         }
     }
 
+    /** Stores the encoded response for the current HTTP exchange. */
     private void reply(final UdpPacket.Type type, final long id, final List<String> errors) {
         final Inbound current = inbound.get();
         if (current != null) {
@@ -330,21 +352,25 @@ public class HttpTopicsServer implements TopicsServerProtocol {
         }
     }
 
+    /** Forwards a subscription request to the delegate while this server is running. */
     @Override
     public <T> SubscriptionResponse<T> subscribe(final SubscriptionRequest<T> request) {
         return isRunning() ? delegate.subscribe(request) : TopicsProtocol.notRunning(request);
     }
 
+    /** Forwards an unsubscription request to the delegate while this server is running. */
     @Override
     public <T> UnsubscriptionResponse<T> unsubscribe(final UnsubscriptionRequest<T> request) {
         return isRunning() ? delegate.unsubscribe(request) : TopicsProtocol.notRunning(request);
     }
 
+    /** Forwards a publication request to the delegate while this server is running. */
     @Override
     public <T> PublishResponse<T> publish(final PublishRequest<T> request) {
         return isRunning() ? delegate.publish(request) : TopicsProtocol.notRunning(request);
     }
 
+    /** Completes the current HTTP exchange with the subscription result. */
     @Override
     public <T> void sendSubscriptionResponse(final SubscriptionResponse<T> response) {
         final Inbound current = inbound.get();
@@ -357,6 +383,7 @@ public class HttpTopicsServer implements TopicsServerProtocol {
         reply(UdpPacket.Type.SUBSCRIBE_RESPONSE, current.packet.id(), response.getErrorMessages());
     }
 
+    /** Completes the current HTTP exchange with the unsubscription result. */
     @Override
     public <T> void sendUnsubscriptionResponse(final UnsubscriptionResponse<T> response) {
         final Inbound current = inbound.get();
@@ -365,6 +392,7 @@ public class HttpTopicsServer implements TopicsServerProtocol {
         }
     }
 
+    /** Completes the current HTTP exchange with the publication result. */
     @Override
     public <T> void sendPublishResponse(final PublishResponse<T> response) {
         final Inbound current = inbound.get();

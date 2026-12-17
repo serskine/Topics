@@ -11,6 +11,7 @@ import java.util.List;
 import java.util.Objects;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 public class TopicsTest {
 
@@ -63,6 +64,7 @@ public class TopicsTest {
 
     @Test
     public void testMultipleTopicsOnDifferentPorts() {
+        Topics.initialize("topics-test");
         TestClass client1 = new TestClass("Client 1", Integer.class, String.class, Float.class);
         TestClass client2 = new TestClass("Client 2", Integer.class, String.class, Boolean.class);
         TestClass client3 = new TestClass("Client 3", Number.class);
@@ -115,6 +117,13 @@ public class TopicsTest {
         Logger.info(client4.describe());
         assertEquals(6, client4.log.size());
         assertTopicCount(6, Object.class, client4.log);
+    }
+
+    @Test
+    public void testTopicMessageFormatsErrorList() {
+        final topics.messages.TopicMessage<String> message = new topics.messages.TopicMessage<>(String.class, 1L);
+        message.addException(new IllegalArgumentException("bad payload"));
+        assertTrue(message.getAllErrorsAsString().startsWith("ERROR[0]: bad payload"));
     }
 
     private static <T> void assertTopicCount(final int count, final Class<T> cls, final List<String> observed) {
