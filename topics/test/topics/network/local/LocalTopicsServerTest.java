@@ -3,6 +3,8 @@ package topics.network.local;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import topics.messages.PublishRequest;
+import topics.messages.PublishResponse;
 import topics.messages.SubscriptionResponse;
 import topics.messages.UnsubscriptionRequest;
 import topics.network.local.LocalTopicsServer;
@@ -12,9 +14,15 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Consumer;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 public class LocalTopicsServerTest {
@@ -119,6 +127,55 @@ public class LocalTopicsServerTest {
         assertEquals(numPayloads, received.get(ID_1).size());
         assertEquals(numPayloads, received.get(ID_2).size());
 
+    }
+
+    @Test
+    public void testThrowingSubscriberDoesNotPreventDeliveryOrDuplicateDetection() {
+        final AtomicInteger delivered = new AtomicInteger();
+        server.subscribe(String.class, value -> {
+            throw new IllegalStateException("subscriber failed");
+        });
+        server.subscribe(String.class, value -> delivered.incrementAndGet());
+
+        final PublishRequest<String> request = new PublishRequest<>("payload", 42L);
+        final PublishResponse<String> response = server.publish(request);
+
+        assertFalse(response.isSuccess());
+        assertEquals(1, response.getErrorMessages().size());
+        assertEquals(1, delivered.get());
+
+        server.publish(request);
+        assertEquals(1, delivered.get());
+    }
+
+    @Test
+    public void testConcurrentSubscriptionChangesAndPublishes() throws Exception {
+        final ExecutorService executor = Executors.newFixedThreadPool(2);
+        final CountDownLatch start = new CountDownLatch(1);
+        try {
+            final var subscriptionChanges = executor.submit(() -> {
+                start.await();
+                for (int i = 0; i < 500; i++) {
+                    final SubscriptionResponse<String> subscription =
+                        server.subscribe(String.class, ignored -> { });
+                    assertTrue(subscription.isSuccess());
+                    assertTrue(server.unsubscribe(new UnsubscriptionRequest(subscription)).isSuccess());
+                }
+                return null;
+            });
+            final var publications = executor.submit(() -> {
+                start.await();
+                for (int i = 0; i < 500; i++) {
+                    server.publish("payload-" + i);
+                }
+                return null;
+            });
+            start.countDown();
+            subscriptionChanges.get(10, TimeUnit.SECONDS);
+            publications.get(10, TimeUnit.SECONDS);
+        } finally {
+            executor.shutdownNow();
+        }
     }
 
     private void publishPayloads(final int numPayloads) {

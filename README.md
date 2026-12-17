@@ -6,17 +6,51 @@ only at runtime; it does not require Spring or third-party production libraries.
 
 ## Requirements
 
-- JDK 17 or newer.
+- JDK 21 or newer.
 - The JDK's built-in `jdk.httpserver` module for the HTTP transport.
-- JUnit Jupiter 6 to run the test suite. Tests are not needed to use the library.
+- Maven 3.9 or newer to build and test the project.
 
-There is no Maven or Gradle build. Compile the production sources from PowerShell at the repository
-root:
+The published library has no third-party runtime dependencies. JUnit Jupiter 6 is used only by the
+test suite. Build and run all tests from the repository root:
 
-```powershell
-$sources = Get-ChildItem .\topics\src -Recurse -Filter *.java | ForEach-Object FullName
-javac --add-modules jdk.httpserver -d .\out $sources
+```shell
+mvn clean verify
 ```
+
+Add Topics to a Maven project:
+
+```xml
+<dependency>
+    <groupId>io.github.serskine</groupId>
+    <artifactId>topics</artifactId>
+    <version>0.1.0</version>
+</dependency>
+```
+
+## Publishing
+
+The artifact is configured for Maven Central under `io.github.serskine:topics`. Before publishing,
+verify the `io.github.serskine` namespace in the Sonatype Central Portal and configure a Central
+user token and a GPG signing key locally. Do not commit credentials or private keys.
+
+Add the token to Maven's `settings.xml` under server ID `central`:
+
+```xml
+<server>
+    <id>central</id>
+    <username>YOUR_CENTRAL_TOKEN_USERNAME</username>
+    <password>YOUR_CENTRAL_TOKEN_PASSWORD</password>
+</server>
+```
+
+After preparing a non-snapshot release and configuring GPG, run:
+
+```shell
+mvn -Prelease clean deploy
+```
+
+The Central publishing plugin is configured not to auto-publish. Review and release the uploaded
+deployment in the Central Portal.
 
 ## Basic use
 

@@ -46,8 +46,12 @@ public class LocalTopicsServer implements TopicsServerProtocol {
         }
         final UnsubscriptionResponse unsubscriptionResponse = new UnsubscriptionResponse(request);
         try {
-            final List<SubscriptionRequest<?>> subscribers = subscriptions.getOrDefault(request.getTopicClass(), new ArrayList<>());
-            final boolean wasRemoved = subscribers.remove(request);
+            final boolean wasRemoved;
+            synchronized (subscriptions) {
+                final List<SubscriptionRequest<?>> subscribers =
+                    subscriptions.getOrDefault(request.getTopicClass(), new ArrayList<>());
+                wasRemoved = subscribers.remove(request);
+            }
             if (!wasRemoved) {
                 throw new IllegalStateException("Failed to unsubscribe. wasRemoved = false");
             }
@@ -70,15 +74,21 @@ public class LocalTopicsServer implements TopicsServerProtocol {
             // Already delivered (e.g. the same publish arrived over TCP and UDP): ignore it.
             return publishResponse;
         }
-        try {
+        final List<SubscriptionRequest<?>> matchingSubscribers = new ArrayList<>();
+        synchronized (subscriptions) {
             subscriptions.forEach((topicClass, subscribers) -> {
                 if (!subscribers.isEmpty() && topicClass.isAssignableFrom(request.getTopicClass())) {
-                    notify(request.getPayload(), subscribers);
+                    matchingSubscribers.addAll(subscribers);
                 }
             });
-        } catch (Exception e) {
-            Logger.warn(e.getMessage(), e);
-            publishResponse.addException(e);
+        }
+        for (SubscriptionRequest<?> subscriber : matchingSubscribers) {
+            try {
+                notify(request.getPayload(), Collections.singletonList(subscriber));
+            } catch (Exception e) {
+                Logger.warn("Subscriber failed while handling " + request + ": " + e.getMessage(), e);
+                publishResponse.addException(e);
+            }
         }
         return publishResponse;
     }
@@ -103,8 +113,10 @@ public class LocalTopicsServer implements TopicsServerProtocol {
         }
         final SubscriptionResponse subscriptionResponse = new SubscriptionResponse(request);
         try {
-            subscriptions.putIfAbsent(request.getTopicClass(), new ArrayList<>());
-            subscriptions.get(request.getTopicClass()).addLast(request);
+            synchronized (subscriptions) {
+                subscriptions.computeIfAbsent(request.getTopicClass(), topicClass -> new ArrayList<>())
+                    .addLast(request);
+            }
         } catch (Exception e) {
             Logger.warn(e.getMessage(), e);
             subscriptionResponse.addException(e);
